@@ -11,7 +11,7 @@
 <header>
   <div class="row">
     <a class="brand" href="#/">ELO Community<small>viewer</small></a>
-    <span class="ver" id="ver">v0.4</span>
+    <span class="ver" id="ver">v0.5</span>
     <nav class="nav">
       <a href="#/">Sections</a>
       <a href="#/faq">FAQs</a>
@@ -33,7 +33,12 @@
 
 <dialog id="dlg-set">
   <form method="dialog" id="set-form">
-    <h2>Settings</h2>
+    <div class="sethead">
+      <h2>Settings</h2>
+      <span class="spacer"></span>
+      <button type="button" id="set-max" title="Maximize or restore the settings window">Maximize</button>
+      <button type="button" id="set-close-top">Close</button>
+    </div>
     <label>Repository<input id="set-repo" placeholder="patchamama/ELO-Community" autocomplete="off" spellcheck="false" required></label>
     <label>Branch<input id="set-branch" placeholder="main" autocomplete="off" spellcheck="false"></label>
     <label>GitHub token<input id="set-token" type="password" autocomplete="new-password" placeholder="ghp_… or fine-grained token with Contents: Read"></label>
@@ -92,6 +97,7 @@
     <div class="tools">
       <button type="button" id="set-test-token">Test GitHub token</button>
       <button type="button" id="set-test-api">Test search API</button>
+      <button type="button" id="set-test-elo">Test ELO API IX</button>
     </div>
     <p class="muted" id="set-msg" role="status"></p>
     <div class="tools">

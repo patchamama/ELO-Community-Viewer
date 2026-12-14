@@ -123,3 +123,32 @@ dialog.threaddlg .dlghead h2 { margin: 0; font-size: 17px; flex: 1; }
 .asklog .info { color: var(--muted); }
 .asksources { font-size: 13px; }
 .asksources li { margin: 2px 0; }
+
+/* settings window: header bar and maximize */
+#dlg-set { max-height: 88vh; overflow: auto; }
+#dlg-set .sethead { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 2; background: var(--card); padding: 2px 0 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+#dlg-set .sethead h2 { margin: 0; font-size: 17px; }
+#dlg-set .sethead .spacer { flex: 1; }
+#dlg-set.maximized { width: 100vw; max-width: none; height: 100vh; max-height: none; margin: 0; border-radius: 0; }
+/* Ask: examples, strategy and process diagram */
+.askexamples { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+.askmetrics { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0 10px; }
+.askgraph { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+.flow { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.flow-arrow { text-align: center; color: var(--muted); font-size: 14px; line-height: 1.1; }
+.flow-step { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 7px 10px; background: var(--bg); }
+.flow-step.faq { border-left-color: var(--ok); }
+.flow-step.rag { border-left-color: var(--accent); }
+.flow-step.elo { border-left-color: #8250df; }
+.flow-step.note { border-left-color: #a15c00; }
+.flow-step.final { border-left-color: var(--ok); background: var(--soft); }
+.flow-step.error, .flow-step.failed { border-left-color: var(--bad); }
+.flow-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 12px; }
+.flow-n { font-weight: 700; color: var(--muted); }
+.flow-action { font-weight: 700; color: var(--accent); }
+.flow-ms { margin-left: auto; color: var(--muted); }
+.flow-thought { font-size: 12px; color: var(--muted); font-style: italic; margin-top: 2px; }
+.flow-detail { font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; margin-top: 2px; }
+.flow-summary { font-size: 12px; margin-top: 2px; }
+.flow-answer { font-size: 12px; margin-top: 4px; color: var(--text); background: var(--card); border-radius: 6px; padding: 4px 6px; }
+.flow-queries { font-size: 12px; color: var(--muted); margin-top: 6px; }
