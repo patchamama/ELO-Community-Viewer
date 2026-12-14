@@ -2,7 +2,7 @@
 /* ELO Community Viewer v0.1 — a static page over a GitHub repository of Markdown.
    Everything is read through the GitHub API with your token. The token is kept only in this browser, in
    localStorage, encrypted with a passphrase when you give one. */
-const VERSION = 'v0.1';
+const VERSION = 'v0.2';
 const GH = 'https://api.github.com';
 const DEFAULT_REPO = 'patchamama/ELO-Community';
 const SPECIAL = new Set(['faq', 'quiz']);                      // folders that are not article sections
