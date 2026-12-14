@@ -10,7 +10,7 @@ const V = window.CommunityViewer;
 const enc = encodeURIComponent;
 const LIMIT = 80;                                              // threads shown at once in a section
 
-const state = { repo: DEFAULT_REPO, branch: 'main', token: '', searchApi: { url: '', token: '' }, sections: null, threads: new Map() };
+const state = { repo: DEFAULT_REPO, branch: 'main', token: '', searchApi: { url: '', token: '' }, sections: null, threads: new Map(), repoMeta: null };
 const LS = 'elo-viewer';
 
 const loadPrefs = () => {
@@ -35,6 +35,13 @@ async function gh(path, { raw = false } = {}) {
   throw new Error(`GitHub answered HTTP ${res.status}.`);
 }
 const api = () => `/repos/${state.repo}`;
+/** Is the repository private? GitHub code search only indexes public ones, so the page has to know. */
+async function repoMeta() {
+  if (state.repoMeta) return state.repoMeta;
+  try { const j = await gh(api()); state.repoMeta = { private: Boolean(j.private), branch: j.default_branch || state.branch }; if (j.default_branch) state.branch = j.default_branch; }
+  catch { state.repoMeta = { private: true, branch: state.branch }; }
+  return state.repoMeta;
+}
 const contents = (path) => `${api()}/contents/${path.split('/').map(enc).join('/')}`;
 
 async function sections() {
@@ -191,7 +198,7 @@ async function thread(sectionFolder, dir) {
 // ── Full text: a search server of your own ───────────────────────────────────
 async function fullText(q) {
   const a = state.searchApi;
-  if (!a.url) throw new Error('No search API is set. Open “Search API” in the header: full text search needs a server.');
+  if (!a.url) throw new Error('No search API is set.');
   const h = { 'content-type': 'application/json', ...(a.token ? { authorization: `Bearer ${a.token}` } : {}) };
   let found = null;
   try { const r = await fetch(`${a.url}/api/retrieve`, { method: 'POST', headers: h, body: JSON.stringify({ queries: [q], k: 20, source: 'community' }) }); if (r.ok) { const j = await r.json(); found = Array.isArray(j.results) ? j.results : null; } } catch { /* try Elasticsearch below */ }
@@ -213,6 +220,24 @@ async function fullText(q) {
   return out;
 }
 
+/** GitHub code search: it only indexes public repositories, so it is offered for those. */
+async function codeSearch(q) {
+  const res = await fetch(`${GH}/search/code?q=${enc(`${q} repo:${state.repo}`)}&per_page=30`, { headers: { ...headers(false), accept: 'application/vnd.github.text-match+json' } });
+  if (res.status === 403) throw new Error('GitHub refused the code search (403): wait a minute, the limit is 10 requests a minute.');
+  if (!res.ok) throw new Error(`GitHub code search answered HTTP ${res.status}.`);
+  const j = await res.json();
+  const seen = new Set(); const out = [];
+  for (const it of j.items ?? []) {
+    const segs = String(it.path ?? '').split('/');
+    const i = segs.lastIndexOf('thread.md'); if (i < 2) continue;
+    const dir = segs[i - 1], folder = segs[i - 2], key = `${folder}/${dir}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ sectionFolder: folder, dir, title: titleOf(dir), excerpt: String(it.text_matches?.[0]?.fragment ?? '').replace(/\s+/g, ' ').slice(0, 220) });
+  }
+  return out;
+}
+
 async function search(q) {
   view.replaceChildren(el('h1', { text: `Search “${q}”` }));
   const byName = el('div'); const byText = el('div');
@@ -228,8 +253,13 @@ async function search(q) {
     byName.replaceChildren(card(all.filter((t) => t.title.toLowerCase().includes(needle)).slice(0, LIMIT)));
   });
   await attempt(byText, async () => {
-    if (!state.searchApi.url) { byText.replaceChildren(notice('No search API is set: only titles can be searched. Open “Search API” in the header to search the whole text with your own server.')); return; }
-    byText.replaceChildren(card(await fullText(q)));
+    const { private: isPrivate } = await repoMeta();
+    if (state.searchApi.url) { byText.replaceChildren(card(await fullText(q))); return; }
+    if (!isPrivate) {                                   // a public repository can be searched by GitHub itself
+      byText.replaceChildren(el('p', { class: 'muted', text: 'Searched by GitHub code search in this public repository.' }), card(await codeSearch(q)));
+      return;
+    }
+    byText.replaceChildren(notice('This repository is private: GitHub code search answers 0 for every query on a private repository, so it cannot be used here. Set a search server with “Search API” in the header, or make the repository public and the search falls back to GitHub code search on its own.'));
   });
 }
 
@@ -294,8 +324,9 @@ $('connect').addEventListener('submit', (e) => {
   const repo = $('repo').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { say('Use owner/repository, for example patchamama/ELO-Community.'); return; }
   state.repo = repo; state.token = $('token').value.trim();
-  state.sections = null; state.threads.clear(); blobs.clear();
+  state.sections = null; state.threads.clear(); blobs.clear(); state.repoMeta = null;
   savePrefs();
+  repoMeta().then((m) => say(`${state.repo} · ${m.private ? 'private' : 'public'} · ${m.branch}`)).catch(() => {});
   route();
 });
 $('btn-theme').addEventListener('click', () => {

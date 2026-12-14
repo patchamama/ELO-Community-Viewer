@@ -15,16 +15,21 @@ and never sent anywhere but `api.github.com` (and the search server you configur
 
 ## Full text search
 
-GitHub code search does not index this kind of private repository: a query against `search/code` answers 0 for
-everything. So the page offers two searches:
+GitHub code search **only indexes public repositories**. Measured with a token that has `repo` scope: it answers 179
+hits for `the` in a public repository and 0 for every query in a private one, including a 20 KB private repository, so
+no token makes private code searchable. The page adapts:
 
 1. **By title** — always available. It is built from the directory names of the repository, which carry the id and a
    slug of the title (`254772-action-definitions-creating-folder-structures…`), so it costs one request per section and
    no per-file request.
-2. **Full text** — through a search server of your own, set with **Search API** in the header. It must answer like the
-   RAG backend (`POST /api/retrieve` with `{ queries: […] }`) or like Elasticsearch
+2. **Public repository** — full text is searched with GitHub code search (`/search/code`, 10 requests a minute) and the
+   matches are opened here.
+3. **Private repository** — full text needs a search server of your own, set with **Search API** in the header. It must
+   answer like the RAG backend (`POST /api/retrieve` with `{ queries: […] }`) or like Elasticsearch
    (`POST /_search` with a `query_string`), and return the paths of the Markdown files. The paths are then opened in
-   this viewer, so the text always comes from the repository, not from the search server.
+   this viewer, so the text always comes from the repository.
+
+When a search server is set it is used for both public and private repositories.
 
 The same contract is implemented by the local tooling in `elo-community-rag` (`/api/retrieve` on port 5100, or the
 Elasticsearch index behind it), so pointing it at that server gives full text search here.
