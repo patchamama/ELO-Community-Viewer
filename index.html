@@ -11,33 +11,44 @@
 <header>
   <div class="row">
     <a class="brand" href="#/">ELO Community<small>viewer</small></a>
-    <form id="connect" class="connect">
-      <input id="repo" placeholder="owner/ELO-Community" aria-label="Repository with the Markdown" autocomplete="off" spellcheck="false">
-      <input id="token" type="password" placeholder="GitHub token" aria-label="GitHub token" autocomplete="off" spellcheck="false">
-      <button type="submit" class="primary">Connect</button>
+    <span class="ver" id="ver">v0.1</span>
+    <nav class="nav">
+      <a href="#/">Sections</a>
+      <a href="#/faq">FAQs</a>
+      <a href="#/quiz">Quiz</a>
+    </nav>
+    <form id="searchform" class="search" role="search">
+      <input id="q" type="search" placeholder="Search by title…" aria-label="Search" autocomplete="off">
     </form>
     <span class="spacer"></span>
-    <a class="nav" href="#/faq" title="FAQs written from the threads">FAQs</a>
-    <a class="nav" href="#/quiz" title="Quizzes written from the FAQs">Quiz</a>
-    <button id="btn-api" type="button" title="A search server of your own for full text">Search API</button>
+    <button id="btn-settings" type="button" title="Repository, token and search API">⚙ Settings</button>
     <button id="btn-theme" type="button" aria-label="Light or dark">◐</button>
   </div>
   <div class="row sub">
     <span id="state" class="muted" role="status"></span>
   </div>
 </header>
-<main id="view"><p class="muted">Type a repository and a token, then press Connect.</p></main>
+<main id="view"><p class="muted">Open ⚙ Settings, type the repository and your token, then connect.</p></main>
 
-<dialog id="dlg-api">
-  <form method="dialog" id="api-form">
-    <h2>Search API</h2>
-    <p class="muted">Full text search over the repository needs a server: GitHub code search does not index this kind of private
-      repository. The address below must answer like the RAG backend (<code>/api/retrieve</code>) or like Elasticsearch
-      (<code>/_search</code>) and return the paths of the Markdown files.</p>
-    <label>Address<input id="api-url" placeholder="http://192.168.1.9:5100" required></label>
-    <label>Token (optional)<input id="api-token" type="password" autocomplete="new-password"></label>
-    <p class="muted" id="api-msg" role="status"></p>
-    <div class="tools"><button type="button" id="api-test">Test</button><button type="button" id="api-clear">Remove</button><button type="button" id="api-close">Close</button><button class="primary" type="submit">Save</button></div>
+<dialog id="dlg-set">
+  <form method="dialog" id="set-form">
+    <h2>Settings</h2>
+    <label>Repository<input id="set-repo" placeholder="patchamama/ELO-Community" autocomplete="off" spellcheck="false" required></label>
+    <label>Branch<input id="set-branch" placeholder="main" autocomplete="off" spellcheck="false"></label>
+    <label>GitHub token<input id="set-token" type="password" autocomplete="new-password" placeholder="ghp_… or fine-grained token with Contents: Read"></label>
+    <label>Passphrase (optional)<input id="set-pass" type="password" autocomplete="new-password" placeholder="Encrypt the tokens in this browser"></label>
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="set-remember" style="min-width:0"> Keep the token in this browser (localStorage, encrypted with the passphrase when one is given)</label>
+    <fieldset>
+      <legend>Search API (full text)</legend>
+      <label>Address<input id="set-api" placeholder="http://127.0.0.1:5100" autocomplete="off" spellcheck="false"></label>
+      <label>Token (optional)<input id="set-apitoken" type="password" autocomplete="new-password"></label>
+    </fieldset>
+    <p class="muted" id="set-msg" role="status"></p>
+    <div class="tools">
+      <button type="button" id="set-clear">Forget</button>
+      <button type="button" id="set-close">Close</button>
+      <button class="primary" type="submit">Save and connect</button>
+    </div>
   </form>
 </dialog>
 
