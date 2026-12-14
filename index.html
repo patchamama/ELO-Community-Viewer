@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src https://api.github.com http://127.0.0.1:* http://localhost:* https:; base-uri 'none'; form-action 'none'">
+<title>ELO Community Viewer</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header>
+  <div class="row">
+    <a class="brand" href="#/">ELO Community<small>viewer</small></a>
+    <form id="connect" class="connect">
+      <input id="repo" placeholder="owner/ELO-Community" aria-label="Repository with the Markdown" autocomplete="off" spellcheck="false">
+      <input id="token" type="password" placeholder="GitHub token" aria-label="GitHub token" autocomplete="off" spellcheck="false">
+      <button type="submit" class="primary">Connect</button>
+    </form>
+    <span class="spacer"></span>
+    <button id="btn-api" type="button" title="A search server of your own for full text">Search API</button>
+    <button id="btn-theme" type="button" aria-label="Light or dark">◐</button>
+  </div>
+  <div class="row sub">
+    <span id="state" class="muted" role="status"></span>
+  </div>
+</header>
+<main id="view"><p class="muted">Type a repository and a token, then press Connect.</p></main>
+
+<dialog id="dlg-api">
+  <form method="dialog" id="api-form">
+    <h2>Search API</h2>
+    <p class="muted">Full text search over the repository needs a server: GitHub code search does not index this kind of private
+      repository. The address below must answer like the RAG backend (<code>/api/retrieve</code>) or like Elasticsearch
+      (<code>/_search</code>) and return the paths of the Markdown files.</p>
+    <label>Address<input id="api-url" placeholder="http://192.168.1.9:5100" required></label>
+    <label>Token (optional)<input id="api-token" type="password" autocomplete="new-password"></label>
+    <p class="muted" id="api-msg" role="status"></p>
+    <div class="tools"><button type="button" id="api-test">Test</button><button type="button" id="api-clear">Remove</button><button type="button" id="api-close">Close</button><button class="primary" type="submit">Save</button></div>
+  </form>
+</dialog>
+
+<script src="./viewer.js"></script>
+<script src="./vendor/marked.min.js"></script>
+<script src="./vendor/purify.min.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
