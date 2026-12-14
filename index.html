@@ -11,7 +11,7 @@
 <header>
   <div class="row">
     <a class="brand" href="#/">ELO Community<small>viewer</small></a>
-    <span class="ver" id="ver">v0.3</span>
+    <span class="ver" id="ver">v0.4</span>
     <nav class="nav">
       <a href="#/">Sections</a>
       <a href="#/faq">FAQs</a>
@@ -78,6 +78,12 @@
       <label>Address<input id="set-elo-url" placeholder="https://host:9093/ix-NAME/ix" autocomplete="off" spellcheck="false"></label>
       <label>User<input id="set-elo-user" autocomplete="off" spellcheck="false"></label>
       <label>Password<input id="set-elo-pass" type="password" autocomplete="new-password"></label>
+      <label style="display:flex;gap:6px;align-items:flex-start;color:var(--text)"><input type="checkbox" id="set-elo-test" style="width:auto;min-width:0;margin-top:3px"> <span><b>TEST system mode</b>: let the assistant write to the ELO system and run tests there. It can change or break things — enable it only on a test system and accept the risk.</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Ask assistant</legend>
+      <label>Maximum steps (iterations)<input id="set-ask-steps" type="number" min="1" max="30" step="1"></label>
+      <div class="notesbox"><span class="muted" id="set-learn-stats">No learning data yet.</span><button type="button" id="set-clear-learn">Clear learning data</button></div>
     </fieldset>
     <div class="notesbox">
       <span class="muted" id="set-notes-count">No saved notes.</span>
