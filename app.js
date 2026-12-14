@@ -12,7 +12,7 @@ const V = window.CommunityViewer;
 const enc = encodeURIComponent;
 const LIMIT = 100;
 
-const state = { repo: DEFAULT_REPO, branch: 'main', token: '', searchApi: { url: '', token: '' }, sections: null, sectionCounts: new Map(), threads: new Map(), repoMeta: null, locked: null, lockedApi: null, openMode: 'inline' };
+const state = { repo: DEFAULT_REPO, branch: 'main', token: '', searchApi: { url: '', token: '' }, sections: null, sectionCounts: new Map(), threads: new Map(), repoMeta: null, locked: null, lockedApi: null, openMode: 'inline', lang: 'de', docCache: new Map() };
 const LS = 'elo-viewer';
 const OPEN_KEY = `${LS}-open`;
 const OPEN_MODES = ['inline', 'modal', 'full'];
@@ -298,7 +298,7 @@ async function section(folder) {
       const rows = (q ? all.filter((t) => t.title.toLowerCase().includes(q)) : all).slice(0, LIMIT);
       list.replaceChildren(...(rows.length ? rows.map((t) => {
         const row = el('div', { class: 'row-thread' });
-        const title = threadTitleControl(t, () => {
+        const title = itemTitleControl(threadItem(t), () => {
           const wrap = el('div', { class: 'thread-expand' });
           const body = el('div', { class: 'expandbody' });
           wrap.append(body);
@@ -343,12 +343,73 @@ async function thread(sectionFolder, dir) {
 }
 
 // ── FAQs and Quiz: the same folder shape (faq/<section>/*.md, quiz/<section>/*.md) ────────────
+const LANGS = { de: 'Deutsch', en: 'English', es: 'Español', fr: 'Français', it: 'Italiano', pt: 'Português', nl: 'Nederlands', pl: 'Polski', cs: 'Čeština', tr: 'Türkçe' };
+const LANG_KEY = `${LS}-lang`;
+const readLang = () => { try { const v = localStorage.getItem(LANG_KEY); if (v && Object.prototype.hasOwnProperty.call(LANGS, v)) return v; } catch { /* storage blocked */ } return 'de'; };
+const mdUnescape = (t) => String(t).replace(/\\([\\`*_{}\[\]()#+!|<>~.-])/g, '$1');
+async function ghRaw(path) { return gh(`${contents(path)}`, { raw: true }); }
+async function cached(key, run) { if (state.docCache.has(key)) return state.docCache.get(key); const v = await run(); state.docCache.set(key, v); return v; }
+const dirBlobs = async (sha) => (await subTree(sha)).filter((e) => e.type === 'blob');
+const isLearnFile = (name) => /\.md$/i.test(name) && !/^README\.md$/i.test(name) && !/^lang-[a-z]{2}\.md$/i.test(name);
+
+/** Rows of the published `lang-<code>.md` list of a FAQ section: [{ file, title }]. */
+async function faqLangRows(sectionFolder, lang) {
+  const text = await ghRaw(`faq/${sectionFolder}/lang-${lang}.md`);
+  const rows = [];
+  for (const line of text.split('\n')) {
+    const m = /^\|\s*\[((?:[^\]\\]|\\.)+)\]\(([^)]+\.md)\)/.exec(line);
+    if (!m) continue;
+    const file = decodeURIComponent(m[2]);
+    if (!/^[^/]+\.md$/.test(file)) continue;
+    rows.push({ file, title: mdUnescape(m[1]) });
+  }
+  return rows;
+}
+
+/** FAQs of a section in the chosen language: the published per-language list, or the files as a fallback. */
+async function faqEntries(sectionFolder, lang, dir) {
+  return cached(`faq:${sectionFolder}:${lang}`, async () => {
+    try { return { items: await faqLangRows(sectionFolder, lang), fallback: false }; } catch { /* no per-language list: read the tree */ }
+    const files = (await dirBlobs(dir.sha)).filter((e) => isLearnFile(e.path));
+    const items = [];
+    for (const f of files) {
+      const lm = /\.([a-z]{2})\.md$/.exec(f.path);
+      const fileLang = lm ? lm[1] : (lang === 'de' ? 'de' : null);
+      if (fileLang !== lang) continue;
+      items.push({ file: f.path, title: displayName(f.path) });
+    }
+    return { items, fallback: true };
+  });
+}
+
+/** Quiz files of a section in the chosen language: a translation, or the original when it is in that language. */
+async function quizEntries(sectionFolder, lang, dir) {
+  return cached(`quiz:${sectionFolder}:${lang}`, async () => {
+    const files = (await dirBlobs(dir.sha)).filter((e) => isLearnFile(e.path)).map((e) => e.path);
+    const present = new Set(files);
+    const bases = files.filter((f) => !/\.[a-z]{2}\.md$/.test(f)).map((f) => f.replace(/\.md$/, ''));
+    let faqLangSet = null;
+    try { faqLangSet = new Set((await faqLangRows(sectionFolder, lang)).map((x) => x.file)); } catch { /* no FAQ list: the original counts as German */ }
+    const items = [];
+    for (const base of bases) {
+      const translated = `${base}.${lang}.md`;
+      if (present.has(translated)) { items.push({ file: translated, title: displayName(`${base}.md`) }); continue; }
+      const original = `${base}.md`;
+      const isLang = faqLangSet ? faqLangSet.has(original) : lang === 'de';
+      if (isLang && present.has(original)) items.push({ file: original, title: displayName(original) });
+    }
+    return { items };
+  });
+}
+
 async function dataDir(names) {
   const tree = await rootTree();
   return tree.find((e) => e.type === 'tree' && names.includes(e.path)) ?? null;
 }
 async function learn(kind, sectionFolder) {
   const label = kind === 'faq' ? 'FAQs' : 'Quiz';
+  const lang = state.lang; const langName = LANGS[lang] ?? lang;
+  const entriesOf = kind === 'faq' ? faqEntries : quizEntries;
   view.replaceChildren(el('h1', { text: label }), loading(`Looking for the ${label} in the repository…`));
   try {
     const found = await dataDir([kind, `.${kind}`]);
@@ -356,37 +417,96 @@ async function learn(kind, sectionFolder) {
     const sub = await subTree(found.sha);
     const dirs = sub.filter((e) => e.type === 'tree');
     if (!sectionFolder) {
-      const cards = [];
-      for (const d of dirs) {
-        const files = (await subTree(d.sha)).filter((e) => e.type === 'blob' && e.path.endsWith('.md')).length;
-        cards.push(el('a', { class: 'card', href: `#/${kind}?section=${enc(d.path)}` }, el('h3', { text: d.path }), el('div', { class: 'muted', text: `${files} files` }), ghLink(`${found.path}/${d.path}`, 'tree')));
-      }
-      view.replaceChildren(el('h1', {}, label, ghLink(found.path, 'tree')), el('p', { class: 'muted', text: `${dirs.length} sections in ${found.path}/` }), el('div', { class: 'grid' }, cards));
-      say(`${label} · ${dirs.length} sections`);
+      const cards = dirs.map((d) => {
+        const count = el('div', { class: 'muted', text: '… files' });
+        entriesOf(d.path, lang, { path: d.path, sha: d.sha }).then((r) => {
+          const n = r.items.length;
+          count.textContent = n ? `${n} in ${langName}` : `none in ${langName}`;
+        }, () => { count.textContent = 'files unavailable'; });
+        return el('a', { class: 'card', href: `#/${kind}?section=${enc(d.path)}` }, el('h3', { text: d.path }), count, ghLink(`${found.path}/${d.path}`, 'tree'));
+      });
+      view.replaceChildren(el('h1', {}, label, ghLink(found.path, 'tree')),
+        el('p', { class: 'muted', text: `${dirs.length} sections in ${found.path}/ · showing ${langName} (${lang})` }),
+        el('div', { class: 'grid' }, cards));
+      say(`${label} · ${dirs.length} sections · ${lang}`);
       return;
     }
     const dir = dirs.find((d) => d.path === sectionFolder);
     if (!dir) { view.replaceChildren(el('h1', { text: label }), notice(`There is no ${kind} for “${sectionFolder}”.`), el('div', { class: 'tools' }, el('a', { href: `#/${kind}`, text: `← ${label}` }))); return; }
-    const files = (await subTree(dir.sha)).filter((e) => e.type === 'blob' && e.path.endsWith('.md'));
+    const { items } = await entriesOf(sectionFolder, lang, dir);
+    const list = el('div', { class: 'card', style: 'padding:0' });
+    if (!items.length) list.append(notice(`No ${label} in ${langName} for “${sectionFolder}”. Change the language in ⚙ Settings.`));
+    for (const it of items) {
+      const path = `${kind}/${sectionFolder}/${it.file}`;
+      const row = el('div', { class: 'row-thread' });
+      const item = docItem(kind, path, it.title);
+      const title = itemTitleControl(item, () => {
+        const wrap = el('div', { class: 'thread-expand' });
+        const body = el('div', { class: 'expandbody' });
+        wrap.append(body);
+        row.after(wrap);
+        return { wrap, body };
+      });
+      row.append(el('div', {}, title), el('div', { class: 'row-tags' }, el('span', { class: 'badge', text: lang }), ghLink(path, 'blob')));
+      list.append(row);
+    }
     view.replaceChildren(
       el('div', { class: 'crumbs' }, el('a', { href: `#/${kind}`, text: label }), ` › ${sectionFolder}`),
       el('h1', {}, `${label} of ${sectionFolder}`, ghLink(`${found.path}/${dir.path}`, 'tree')),
-      el('div', { class: 'card', style: 'padding:0' }, files.map((f) => el('div', { class: 'row-thread' },
-        el('div', {}, el('a', { href: `#/${kind}?file=${enc(`${found.path}/${dir.path}/${f.path}`)}`, text: displayName(f.path) })),
-        el('div', { class: 'row-tags' }, ghLink(`${found.path}/${dir.path}/${f.path}`, 'blob'))))),
+      el('p', { class: 'muted', text: `${items.length} in ${langName} (${lang})` }),
+      list,
       el('div', { class: 'tools' }, el('a', { href: `#/s/${enc(sectionFolder)}`, text: '← threads of this section' })));
-    say(`${label} · ${sectionFolder} · ${files.length}`);
+    say(`${label} · ${sectionFolder} · ${items.length} · ${lang}`);
   } catch (e) { view.replaceChildren(el('h1', { text: label }), notice(e.message, true)); }
 }
 
 const displayName = (file) => file.replace(/\.md$/, '').replace(/^\d+-(\d+-)?/, '').replace(/-/g, ' ').trim();
 const cleanDoc = (body) => body.replace(/^\s*<!--\s*nav\s*-->[\s\S]*?<!--\s*\/nav\s*-->\s*/, '').replace(/^\s*#\s+.*\n/, '');
 
+/** A FAQ or quiz file as an openable item (inline, modal or full page). */
+const docItem = (kind, path, title) => {
+  const item = {
+    kind, path, title,
+    href: `#/${kind}?file=${enc(path)}`,
+    fill: (target, withActions) => fillDoc(target, item, withActions),
+    modal: () => openDocModal(item),
+  };
+  return item;
+};
+
+/** Renders a FAQ or quiz file into a target element; returns its title, or null when it failed. */
+async function fillDoc(target, item, withActions = false) {
+  target.replaceChildren(loading(`Loading the ${item.kind === 'faq' ? 'FAQ' : 'quiz'}…`));
+  try {
+    const raw = await ghRaw(item.path);
+    const { meta, body } = frontMatter(raw);
+    const heading = /^#\s+(.+)$/m.exec(body.replace(/^\s*<!--\s*nav\s*-->[\s\S]*?<!--\s*\/nav\s*-->\s*/, ''))?.[1] ?? '';
+    const title = meta.question || heading.replace(/^Quiz\s+[—-]\s+/i, '').trim() || item.title || displayName(item.path);
+    const base = item.path.split('/').slice(0, -1).join('/');
+    const box = mdBox(cleanDoc(body), base);
+    await resolveImages(box, base);
+    target.replaceChildren(...(withActions ? [itemActions(item), box] : [box]));
+    return title;
+  } catch (e) { target.replaceChildren(notice(e.message, true)); return null; }
+}
+
+/** Opens a FAQ or quiz file in the maximizable window. */
+async function openDocModal(item) {
+  return openWindow({
+    title: item.title,
+    ghPath: item.path,
+    load: async (body) => {
+      const title = await fillDoc(body, item, false);
+      if (title) $('dlg-thread-title').textContent = title;
+    },
+  });
+}
+
 async function learnFile(kind, path) {
   const label = kind === 'faq' ? 'FAQ' : 'Quiz';
   view.replaceChildren(loading(`Loading the ${label}…`));
   try {
-    const raw = await gh(`${contents(path)}`, { raw: true });
+    const raw = await ghRaw(path);
     const { meta, body } = frontMatter(raw);
     const heading = /^#\s+(.+)$/m.exec(body.replace(/^\s*<!--\s*nav\s*-->[\s\S]*?<!--\s*\/nav\s*-->\s*/, ''))?.[1] ?? '';
     const title = meta.question || heading.replace(/^Quiz\s+[—-]\s+/i, '').trim() || displayName(path);
@@ -397,7 +517,7 @@ async function learnFile(kind, path) {
     view.replaceChildren(
       el('div', { class: 'crumbs' }, el('a', { href: '#/', text: 'All sections' }), ' › ', el('a', { href: `#/${kind}?section=${enc(sectionFolder)}`, text: `${kind === 'faq' ? 'FAQs' : 'Quiz'} · ${sectionFolder}` })),
       el('h1', {}, title, ghLink(path)),
-      meta.tags || meta.generated || meta.model ? el('div', { class: 'muted', text: [meta.tags, meta.generated, meta.model].filter(Boolean).join(' · ') }) : null,
+      meta.language || meta.tags || meta.generated || meta.model ? el('div', { class: 'muted', text: [meta.language, meta.tags, meta.generated, meta.model].filter(Boolean).join(' · ') }) : null,
       sourceTabs(box, raw),
       el('div', { class: 'tools' }, el('a', { href: `#/${kind}?section=${enc(sectionFolder)}`, text: '← back to the list' }),
         sectionFolder ? el('a', { href: `#/s/${enc(sectionFolder)}`, text: 'threads of this section →' }) : null));
@@ -449,12 +569,20 @@ async function codeSearch(q) {
   return out;
 }
 
-/** Links shown above a thread opened below its title: new tab (full article) and the maximizable window. */
-function threadActions(h) {
+/** Toolbar above content opened below its title: new tab (full article) and the maximizable window. */
+function itemActions(item) {
   return el('div', { class: 'thread-actions' },
-    el('a', { href: `#/t/${enc(h.sectionFolder)}/${enc(h.dir)}`, target: '_blank', rel: 'noopener noreferrer', text: 'Open in new tab ↘', title: 'Open this thread in a new tab as the full article' }),
-    el('button', { type: 'button', class: 'openmodal', text: 'Open in window', title: 'Open this thread in a window you can maximize', onclick: () => openThreadModal(h) }));
+    el('a', { href: item.href, target: '_blank', rel: 'noopener noreferrer', text: 'Open in new tab ↘', title: 'Open in a new tab as the full article' }),
+    el('button', { type: 'button', class: 'openmodal', text: 'Open in window', title: 'Open in a window you can maximize', onclick: () => item.modal() }));
 }
+
+const threadItem = (h) => ({
+  title: h.title,
+  href: `#/t/${enc(h.sectionFolder)}/${enc(h.dir)}`,
+  ghPath: `${h.sectionFolder}/${h.dir}/thread.md`,
+  fill: (target, withActions) => fillThread(target, h, withActions),
+  modal: () => openThreadModal(h),
+});
 
 /** Renders a thread's markdown into a target element; true when it worked. withActions adds the open-in-tab/window bar. */
 async function fillThread(target, h, withActions = false) {
@@ -465,24 +593,29 @@ async function fillThread(target, h, withActions = false) {
     const path = `${h.sectionFolder}/${h.dir}`;
     const box = mdBox(body.replace(/^## Replies \(\d+\)\s*$/m, ''), path);
     await resolveImages(box, path);
-    target.replaceChildren(...(withActions ? [threadActions(h), box] : [box]));
+    target.replaceChildren(...(withActions ? [itemActions(threadItem(h)), box] : [box]));
     return true;
   } catch (e) { target.replaceChildren(notice(e.message, true)); return false; }
 }
 
-/** Opens a thread in the maximizable window. */
-async function openThreadModal(h) {
+/** Opens the article window; the dialog can be maximized and restored. */
+function openWindow({ title, ghPath, load }) {
   const dlg = $('dlg-thread');
-  $('dlg-thread-title').textContent = h.title;
-  $('dlg-thread-gh').href = ghUrl(`${h.sectionFolder}/${h.dir}/thread.md`, 'blob');
+  $('dlg-thread-title').textContent = title;
+  $('dlg-thread-gh').href = ghUrl(ghPath, 'blob');
   dlg.classList.remove('maximized'); $('dlg-thread-max').textContent = 'Maximize';
   if (!dlg.open) dlg.showModal();
-  await fillThread($('dlg-thread-body'), h);
+  return load($('dlg-thread-body'));
 }
 
-/** Title button that expands the thread below the row; makePanel returns { wrap, body } and inserts wrap. */
-function inlineTitleControl(h, makePanel) {
-  const btn = el('button', { type: 'button', class: 'titlelink', 'aria-expanded': 'false', text: h.title });
+/** Opens a thread in the maximizable window. */
+async function openThreadModal(h) {
+  return openWindow({ title: h.title, ghPath: `${h.sectionFolder}/${h.dir}/thread.md`, load: (body) => fillThread(body, h, false) });
+}
+
+/** Title button that expands the item below the row; makePanel returns { wrap, body } and inserts wrap. */
+function inlineTitleControl(item, makePanel) {
+  const btn = el('button', { type: 'button', class: 'titlelink', 'aria-expanded': 'false', text: item.title });
   let panel = null; let body = null; let loaded = false; let busy = false;
   btn.addEventListener('click', async () => {
     if (panel && !panel.hidden) { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); return; }
@@ -490,17 +623,17 @@ function inlineTitleControl(h, makePanel) {
     panel.hidden = false; btn.setAttribute('aria-expanded', 'true');
     if (loaded || busy) return;
     busy = true;
-    loaded = await fillThread(body, h, true);
+    loaded = Boolean(await item.fill(body, true));
     busy = false;
   });
   return btn;
 }
 
-/** The title of a thread: inline toggle, modal opener or plain link, per the settings choice. */
-function threadTitleControl(h, makePanel) {
-  if (state.openMode === 'inline') return inlineTitleControl(h, makePanel);
-  if (state.openMode === 'modal') return el('button', { type: 'button', class: 'titlelink', text: h.title, onclick: () => openThreadModal(h) });
-  return el('a', { href: `#/t/${enc(h.sectionFolder)}/${enc(h.dir)}`, text: h.title });
+/** Title of a thread or FAQ/quiz file: inline toggle, modal opener or plain link, per the settings choice. */
+function itemTitleControl(item, makePanel) {
+  if (state.openMode === 'inline') return inlineTitleControl(item, makePanel);
+  if (state.openMode === 'modal') return el('button', { type: 'button', class: 'titlelink', text: item.title, onclick: () => item.modal() });
+  return el('a', { href: item.href, text: item.title });
 }
 
 /** Case- and accent-insensitive text of a title or query. */
@@ -518,7 +651,7 @@ function titleMatches(title, q, mode) {
 function resultRow(h) {
   const titleCell = el('td', {});
   const row = el('tr', {});
-  const title = threadTitleControl(h, () => {
+  const title = itemTitleControl(threadItem(h), () => {
     const wrap = el('tr', { class: 'expandrow' });
     const body = el('td', { colspan: '3', class: 'expandcell' });
     wrap.append(body);
@@ -632,6 +765,7 @@ function openSettings(msg = '') {
   $('set-pass').value = ''; $('set-remember').checked = true;
   $('set-api').value = state.searchApi.url; $('set-apitoken').value = ''; $('set-apitoken').placeholder = state.lockedApi ? '(an encrypted token is stored)' : '';
   $('set-open-mode').value = state.openMode;
+  $('set-lang').value = state.lang;
   showLocked();
   $('set-msg').textContent = msg;
   $('dlg-set').showModal();
@@ -642,6 +776,13 @@ $('set-open-mode').addEventListener('change', () => {
   const v = $('set-open-mode').value;
   state.openMode = OPEN_MODES.includes(v) ? v : 'inline';
   try { localStorage.setItem(OPEN_KEY, state.openMode); } catch { /* not remembered */ }
+});
+$('set-lang').addEventListener('change', () => {
+  const v = $('set-lang').value;
+  state.lang = Object.prototype.hasOwnProperty.call(LANGS, v) ? v : 'de';
+  try { localStorage.setItem(LANG_KEY, state.lang); } catch { /* not remembered */ }
+  const h = location.hash || '';
+  if (h.startsWith('#/faq') || h.startsWith('#/quiz')) route();
 });
 $('dlg-thread-close').addEventListener('click', () => $('dlg-thread').close());
 $('dlg-thread-max').addEventListener('click', () => {
@@ -690,7 +831,7 @@ $('set-test-api').addEventListener('click', waiting(async () => {
 }));
 $('set-clear').addEventListener('click', () => {
   try { localStorage.removeItem(LS); } catch { /* nothing */ }
-  state.token = ''; state.locked = null; state.lockedApi = null; state.searchApi = { url: '', token: '' }; state.sections = null; state.sectionCounts.clear(); state.threads.clear(); state.repoMeta = null;
+  state.token = ''; state.locked = null; state.lockedApi = null; state.searchApi = { url: '', token: '' }; state.sections = null; state.sectionCounts.clear(); state.threads.clear(); state.docCache.clear(); state.repoMeta = null;
   showLocked();
   $('set-msg').textContent = 'Stored settings forgotten.';
 });
@@ -710,7 +851,7 @@ $('set-form').addEventListener('submit', waiting(async (e) => {
   }
   state.repo = repo; state.branch = $('set-branch').value.trim() || 'main'; state.token = token;
   state.searchApi = { url: $('set-api').value.trim().replace(/\/+$/, ''), token: apiToken || state.searchApi.token };
-  state.sections = null; state.sectionCounts.clear(); state.threads.clear(); state.repoMeta = null; blobs.clear(); state.locked = null; state.lockedApi = null;
+  state.sections = null; state.sectionCounts.clear(); state.threads.clear(); state.docCache.clear(); state.repoMeta = null; blobs.clear(); state.locked = null; state.lockedApi = null;
   if (remember) {
     const out = { repo: state.repo, branch: state.branch, searchApi: { url: state.searchApi.url } };
     try {
@@ -738,6 +879,7 @@ window.addEventListener('hashchange', route);
   $('ver').textContent = VERSION;
   await loadPrefs();
   state.openMode = readOpenMode();
+  state.lang = readLang();
   try { const t = localStorage.getItem(`${LS}-theme`); if (t) document.documentElement.dataset.theme = t; } catch { /* follow the system */ }
   if (state.locked) { say(`${state.repo} · token locked — open ⚙ Settings`); view.replaceChildren(notice('The stored token is encrypted. Open ⚙ Settings, type the passphrase and press Decrypt stored credentials.', true)); openSettings('Type the passphrase and press Decrypt stored credentials.'); return; }
   if (state.token) { repoMeta().then((m) => say(`${state.repo} · ${m.private ? 'private' : 'public'} · ${m.branch}`)).catch(() => {}); route(); }
