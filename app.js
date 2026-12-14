@@ -12,8 +12,10 @@ const V = window.CommunityViewer;
 const enc = encodeURIComponent;
 const LIMIT = 100;
 
-const state = { repo: DEFAULT_REPO, branch: 'main', token: '', searchApi: { url: '', token: '' }, sections: null, threads: new Map(), repoMeta: null, locked: null };
+const state = { repo: DEFAULT_REPO, branch: 'main', token: '', searchApi: { url: '', token: '' }, sections: null, sectionCounts: new Map(), threads: new Map(), repoMeta: null, locked: null, lockedApi: null, openMode: 'full' };
 const LS = 'elo-viewer';
+const OPEN_KEY = `${LS}-open`;
+const readOpenMode = () => { try { if (localStorage.getItem(OPEN_KEY) === 'inline') return 'inline'; } catch { /* storage blocked */ } return 'full'; };
 
 // ── storage: plain, or encrypted with AES-GCM when a passphrase is given ─────────────────────────
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
@@ -32,16 +34,16 @@ async function unseal(sealed, pass) {
   return new TextDecoder().decode(pt);
 }
 
+const readStored = () => { try { return JSON.parse(localStorage.getItem(LS) ?? '{}'); } catch { return {}; } };
 async function loadPrefs() {
-  try {
-    const s = JSON.parse(localStorage.getItem(LS) ?? '{}');
-    if (s.repo) state.repo = s.repo;
-    if (s.branch) state.branch = s.branch;
-    if (s.searchApi?.url) state.searchApi.url = s.searchApi.url;
-    if (s.token?.plain) state.token = s.token.plain;
-    else if (s.token?.sealed) state.locked = s.token.sealed;
-    if (s.apiToken?.plain) state.searchApi.token = s.apiToken.plain;
-  } catch { /* nothing stored yet */ }
+  const s = readStored();
+  if (s.repo) state.repo = s.repo;
+  if (s.branch) state.branch = s.branch;
+  if (s.searchApi?.url) state.searchApi.url = s.searchApi.url;
+  if (s.token?.plain) state.token = s.token.plain;
+  else if (s.token?.sealed) state.locked = s.token.sealed;
+  if (s.apiToken?.plain) state.searchApi.token = s.apiToken.plain;
+  else if (s.apiToken?.sealed) state.lockedApi = s.apiToken.sealed;
 }
 
 // ── GitHub ────────────────────────────────────────────────────────────────────
@@ -88,6 +90,13 @@ async function threads(folder) {
   return list;
 }
 const titleOf = (dir) => dir.replace(/^\d+-/, '').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+/** Number of threads (folders) of a section, cached after the first look. */
+async function sectionThreadCount(sec) {
+  if (state.sectionCounts.has(sec.folder)) return state.sectionCounts.get(sec.folder);
+  const count = (await subTree(sec.sha)).filter((e) => e.type === 'tree').length;
+  state.sectionCounts.set(sec.folder, count);
+  return count;
+}
 
 const frontMatter = (md) => {
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(md); const meta = {};
@@ -154,11 +163,60 @@ function mdBox(text, basePath = '') {
     const code = pre.querySelector('code'); if (!code) continue;
     const t = code.textContent;
     const lang = (/language-([\w+#-]+)/.exec(code.className)?.[1] || V?.guessLanguage?.(t) || '').toLowerCase();
-    if (!lang) continue;
-    pre.dataset.lang = lang;
-    if (V?.highlight) code.innerHTML = V.highlight(t, lang);
+    if (lang) {
+      pre.dataset.lang = lang;
+      if (V?.highlight) code.innerHTML = V.highlight(t, lang);
+    }
+    addCopyButton(pre, t);
   }
   return box;
+}
+
+/** Wraps a code block and adds a button that copies its text to the clipboard. */
+function addCopyButton(pre, text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'codewrap';
+  pre.before(wrap);
+  wrap.append(pre);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'copycode';
+  btn.textContent = 'Copy';
+  btn.title = 'Copy the code to the clipboard';
+  btn.setAttribute('aria-label', 'Copy code to the clipboard');
+  btn.addEventListener('click', async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; }
+    catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.append(ta); ta.select(); ok = document.execCommand('copy'); ta.remove();
+      } catch { ok = false; }
+    }
+    btn.textContent = ok ? 'Copied' : 'Copy failed';
+    btn.classList.toggle('copied', ok);
+    clearTimeout(btn._copyTimer);
+    btn._copyTimer = setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
+  });
+  wrap.append(btn);
+}
+
+/** Rendered / Markdown tabs for a file: the rendered box and its raw source. */
+function sourceTabs(renderedBox, raw) {
+  const tabs = el('div', { class: 'tabs', role: 'tablist' });
+  const source = el('pre', { class: 'source', hidden: true }, el('code', { text: raw }));
+  const mk = (label, target, active) => {
+    const b = el('button', { type: 'button', role: 'tab', 'aria-selected': String(active), text: label });
+    b.addEventListener('click', () => {
+      for (const x of tabs.querySelectorAll('button')) x.setAttribute('aria-selected', String(x === b));
+      renderedBox.hidden = target !== renderedBox;
+      source.hidden = target !== source;
+    });
+    return b;
+  };
+  tabs.append(mk('Rendered', renderedBox, true), mk('Markdown', source, false));
+  return el('div', { class: 'sourcebox' }, tabs, el('div', { class: 'tabpanel' }, renderedBox, source));
 }
 
 const blobs = new Map();
@@ -217,8 +275,11 @@ async function home() {
     box.replaceChildren(
       el('div', { class: 'grid' }, cards.slice(0, 2)),
       el('h2', { text: `${list.length} sections` }),
-      el('div', { class: 'grid' }, list.map((s) => el('a', { class: 'card', href: `#/s/${enc(s.folder)}` },
-        el('h3', { text: s.folder }), el('div', { class: 'muted', text: 'archive of threads' }), ghLink(s.folder, 'tree')))));
+      el('div', { class: 'grid' }, list.map((s) => {
+        const count = el('div', { class: 'muted', text: '… threads' });
+        sectionThreadCount(s).then((n) => { count.textContent = `${n} thread${n === 1 ? '' : 's'}`; }, () => { count.textContent = 'threads unavailable'; });
+        return el('a', { class: 'card', href: `#/s/${enc(s.folder)}` }, el('h3', { text: s.folder }), count, ghLink(s.folder, 'tree'));
+      })));
     say(`${state.repo} · ${list.length} sections`);
   });
 }
@@ -261,7 +322,7 @@ async function thread(sectionFolder, dir) {
       el('div', { class: 'muted', text: [meta.type, meta.author, meta.date, meta.replies ? `${meta.replies} replies` : '', meta.reference].filter(Boolean).join(' · ') }),
       tags.length ? el('div', { style: 'margin:6px 0' }, tags.map((t) => el('span', { class: 'tag', text: t }))) : null,
       meta.url ? el('div', { class: 'tools' }, el('a', { href: meta.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open the original in community.elo.com ↗' })) : null,
-      box,
+      sourceTabs(box, raw),
       el('div', { class: 'tools' }, el('a', { href: `#/s/${enc(sectionFolder)}`, text: '← back to the section' }), el('a', { href: `#/faq?section=${enc(sectionFolder)}`, text: 'FAQs of this section →' })));
     say(meta.title || dir);
   } catch (e) {
@@ -325,7 +386,7 @@ async function learnFile(kind, path) {
       el('div', { class: 'crumbs' }, el('a', { href: '#/', text: 'All sections' }), ' › ', el('a', { href: `#/${kind}?section=${enc(sectionFolder)}`, text: `${kind === 'faq' ? 'FAQs' : 'Quiz'} · ${sectionFolder}` })),
       el('h1', {}, title, ghLink(path)),
       meta.tags || meta.generated || meta.model ? el('div', { class: 'muted', text: [meta.tags, meta.generated, meta.model].filter(Boolean).join(' · ') }) : null,
-      box,
+      sourceTabs(box, raw),
       el('div', { class: 'tools' }, el('a', { href: `#/${kind}?section=${enc(sectionFolder)}`, text: '← back to the list' }),
         sectionFolder ? el('a', { href: `#/s/${enc(sectionFolder)}`, text: 'threads of this section →' }) : null));
     say(title);
@@ -333,18 +394,22 @@ async function learnFile(kind, path) {
 }
 
 // ── Search ────────────────────────────────────────────────────────────────────
-async function fullText(q) {
-  const a = state.searchApi;
+async function searchApiSearch(a, q, k = 20) {
   if (!a.url) throw new Error('No search API is set.');
   const h = { 'content-type': 'application/json', ...(a.token ? { authorization: `Bearer ${a.token}` } : {}) };
   let found = null;
-  try { const r = await fetch(`${a.url}/api/retrieve`, { method: 'POST', headers: h, body: JSON.stringify({ queries: [q], k: 20, source: 'community' }) }); if (r.ok) { const j = await r.json(); found = Array.isArray(j.results) ? j.results : null; } } catch { /* try Elasticsearch below */ }
+  try { const r = await fetch(`${a.url}/api/retrieve`, { method: 'POST', headers: h, body: JSON.stringify({ queries: [q], k, source: 'community' }) }); if (r.ok) { const j = await r.json(); found = Array.isArray(j.results) ? j.results : null; } } catch { /* try Elasticsearch below */ }
   if (!found) {
-    const r = await fetch(`${a.url}/_search`, { method: 'POST', headers: h, body: JSON.stringify({ size: 20, query: { query_string: { query: q } } }) }).catch((e) => { throw new Error(`The search API could not be reached: ${e.message}`); });
+    const r = await fetch(`${a.url}/_search`, { method: 'POST', headers: h, body: JSON.stringify({ size: k, query: { query_string: { query: q } } }) }).catch((e) => { throw new Error(`The search API could not be reached: ${e.message}`); });
     if (!r.ok) throw new Error(`The search API answered HTTP ${r.status}.`);
     const j = await r.json();
     found = (j.hits?.hits ?? []).map((x) => { const s = x._source ?? {}; return { path: s.path ?? s.file ?? s.metadata?.path ?? x._id, content: s.content ?? s.text ?? '' }; });
   }
+  return found;
+}
+
+async function fullText(q) {
+  const found = await searchApiSearch(state.searchApi, q, 20);
   const seen = new Set(); const out = [];
   for (const r of found) {
     const segs = String(r.path ?? '').replace(/\\/g, '/').split('/');
@@ -372,24 +437,95 @@ async function codeSearch(q) {
   return out;
 }
 
-async function search(q) {
+/** Case- and accent-insensitive text of a title or query. */
+const foldText = (text) => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** exact: the title contains the whole query as typed; words: every word appears, in any order. */
+function titleMatches(title, q, mode) {
+  const t = foldText(title);
+  const needle = foldText(q).trim();
+  if (!needle) return false;
+  if (mode === 'words') return needle.split(/\s+/).every((w) => t.includes(w));
+  return t.includes(needle);
+}
+
+/** One result row: title (full article link or inline toggle), GitHub link and section. */
+function resultRow(h) {
+  const titleCell = el('td', {});
+  const path = `${h.sectionFolder}/${h.dir}`;
+  if (state.openMode === 'inline') {
+    const btn = el('button', { type: 'button', class: 'titlelink', 'aria-expanded': 'false', text: h.title });
+    let expanded = null; let cell = null; let loaded = false; let busy = false;
+    btn.addEventListener('click', async () => {
+      if (expanded && !expanded.hidden) { expanded.hidden = true; btn.setAttribute('aria-expanded', 'false'); return; }
+      if (!expanded) {
+        expanded = el('tr', { class: 'expandrow' });
+        cell = el('td', { colspan: '3', class: 'expandcell' });
+        expanded.append(cell);
+        row.after(expanded);
+      }
+      expanded.hidden = false; btn.setAttribute('aria-expanded', 'true');
+      if (loaded || busy) return;
+      busy = true;
+      cell.replaceChildren(loading('Loading the thread…'));
+      try {
+        const raw = await threadMd(h.sectionFolder, h.dir);
+        const { body } = frontMatter(raw);
+        const box = mdBox(body.replace(/^## Replies \(\d+\)\s*$/m, ''), path);
+        await resolveImages(box, path);
+        cell.replaceChildren(box); loaded = true;
+      } catch (e) { cell.replaceChildren(notice(e.message, true)); }
+      busy = false;
+    });
+    titleCell.append(btn);
+  } else {
+    titleCell.append(el('a', { href: `#/t/${enc(h.sectionFolder)}/${enc(h.dir)}`, text: h.title }));
+  }
+  if (h.excerpt) titleCell.append(el('div', { class: 'muted', text: h.excerpt }));
+  const row = el('tr', {},
+    titleCell,
+    el('td', {}, ghLink(`${path}/thread.md`, 'blob')),
+    el('td', {}, el('span', { class: 'badge', text: h.sectionFolder })));
+  return row;
+}
+
+/** Results as a three-column table: Title, GitHub link and section. */
+function resultsTable(hits) {
+  if (!hits.length) return notice('Nothing found.');
+  return el('table', { class: 'results' },
+    el('thead', {}, el('tr', {}, el('th', { scope: 'col', text: 'Title' }), el('th', { scope: 'col', text: 'GitHub' }), el('th', { scope: 'col', text: 'Section' }))),
+    el('tbody', {}, ...hits.map(resultRow)));
+}
+
+async function search(q, mode = 'exact') {
+  const m = mode === 'words' ? 'words' : 'exact';
   view.replaceChildren(el('h1', { text: `Search “${q}”` }));
+  const input = el('input', { type: 'search', value: q, placeholder: 'Search by title…', 'aria-label': 'Search by title', autocomplete: 'off' });
+  const select = el('select', { 'aria-label': 'Title search mode' },
+    el('option', { value: 'exact', text: 'Exact phrase', selected: m === 'exact' }),
+    el('option', { value: 'words', text: 'All words (any order)', selected: m === 'words' }));
+  const form = el('form', { class: 'tools' }, input, select, el('button', { type: 'submit', class: 'primary', text: 'Search' }));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nq = input.value.trim(); if (!nq) return;
+    location.hash = `#/search?q=${enc(nq)}&mode=${enc(select.value)}`;
+  });
+  select.addEventListener('change', () => {
+    const nq = input.value.trim(); if (!nq) return;
+    location.hash = `#/search?q=${enc(nq)}&mode=${enc(select.value)}`;
+  });
+  view.append(form);
   const byName = el('div'); const byText = el('div');
   view.append(el('h2', { text: 'By title' }), byName, el('h2', { text: 'Full text' }), byText);
-  const card = (hits) => (hits.length ? el('div', { class: 'card', style: 'padding:0' }, hits.map((h) => el('div', { class: 'row-thread' },
-    el('div', {}, el('a', { href: `#/t/${enc(h.sectionFolder)}/${enc(h.dir)}`, text: h.title }), h.excerpt ? el('div', { class: 'muted', text: h.excerpt }) : null),
-    el('div', { class: 'row-tags' }, ghLink(`${h.sectionFolder}/${h.dir}/thread.md`, 'blob'), el('span', { class: 'badge', text: h.sectionFolder }))))) : notice('Nothing found.'));
   await attempt(byName, async () => {
     const all = [];
     for (const s of await sections()) { try { all.push(...(await threads(s.folder))); } catch { /* a folder that cannot be listed is skipped */ } }
     say(`${all.length} threads listed for the title search`);
-    const needle = q.toLowerCase();
-    byName.replaceChildren(card(all.filter((t) => t.title.toLowerCase().includes(needle)).slice(0, LIMIT)));
+    byName.replaceChildren(resultsTable(all.filter((t) => titleMatches(t.title, q, m)).slice(0, LIMIT)));
   });
   await attempt(byText, async () => {
     const { private: isPrivate } = await repoMeta();
-    if (state.searchApi.url) { byText.replaceChildren(card(await fullText(q))); return; }
-    if (!isPrivate) { byText.replaceChildren(el('p', { class: 'muted', text: 'Searched by GitHub code search in this public repository.' }), card(await codeSearch(q))); return; }
+    if (state.searchApi.url) { byText.replaceChildren(resultsTable(await fullText(q))); return; }
+    if (!isPrivate) { byText.replaceChildren(el('p', { class: 'muted', text: 'Searched by GitHub code search in this public repository.' }), resultsTable(await codeSearch(q))); return; }
     byText.replaceChildren(notice('This repository is private: GitHub code search answers 0 for every query on a private repository. Set a search server with “Search API” in ⚙ Settings, or make the repository public and the search falls back to GitHub code search.'));
   });
 }
@@ -407,41 +543,122 @@ async function route() {
     else if (seg[0] === 's' && seg[1]) await section(seg[1]);
     else if ((seg[0] === 'faq' || seg[0] === 'quiz') && params.get('file')) await learnFile(seg[0], params.get('file'));
     else if (seg[0] === 'faq' || seg[0] === 'quiz') await learn(seg[0], params.get('section') ?? '');
-    else if (seg[0] === 'search') await search(params.get('q') ?? '');
+    else if (seg[0] === 'search') await search(params.get('q') ?? '', params.get('mode') ?? 'exact');
     else await home();
   } catch (e) { view.replaceChildren(notice(e.message, true)); }
 }
 
 // ── Settings dialog ───────────────────────────────────────────────────────────
+const normalizeRepo = (raw) => String(raw ?? '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
+const hasLocked = () => Boolean(state.locked || state.lockedApi);
+const showLocked = () => { $('set-locked').hidden = !hasLocked(); };
+
+/** Decrypts the sealed credentials kept in localStorage, both the GitHub token and the search API token. */
+async function unsealStored(pass) {
+  if (!pass) throw new Error('Type the passphrase to decrypt the stored credentials.');
+  const out = {};
+  try {
+    if (state.locked) out.token = await unseal(state.locked, pass);
+    if (state.lockedApi) out.apiToken = await unseal(state.lockedApi, pass);
+  } catch { throw new Error('The passphrase does not open the stored credentials.'); }
+  return out;
+}
+
+/** Restores the GitHub token, the search API token and the stored repository settings into the form. */
+async function decryptStored() {
+  if (!hasLocked()) { $('set-msg').textContent = 'There are no encrypted credentials in this browser.'; return; }
+  let opened;
+  try { opened = await unsealStored($('set-pass').value); } catch (e) { $('set-msg').textContent = e.message; return; }
+  const stored = readStored();
+  const restored = [];
+  if (stored.repo) { state.repo = stored.repo; $('set-repo').value = stored.repo; restored.push('repository'); }
+  if (stored.branch) { state.branch = stored.branch; $('set-branch').value = stored.branch; restored.push('branch'); }
+  if (stored.searchApi?.url) { state.searchApi.url = stored.searchApi.url; $('set-api').value = stored.searchApi.url; restored.push('search API address'); }
+  if (opened.token) { state.token = opened.token; $('set-token').value = opened.token; restored.push('GitHub token'); }
+  if (opened.apiToken) { state.searchApi.token = opened.apiToken; $('set-apitoken').value = opened.apiToken; restored.push('search API token'); }
+  $('set-token').placeholder = 'ghp_…';
+  $('set-msg').textContent = restored.length ? `Credentials decrypted from this browser: ${restored.join(', ')}. Press Save and connect to use them.` : 'The stored credentials held no parameters.';
+}
+
 function openSettings(msg = '') {
   $('set-repo').value = state.repo; $('set-branch').value = state.branch;
-  $('set-token').value = state.token; $('set-token').placeholder = state.locked ? '(an encrypted token is stored: type the passphrase and Save)' : 'ghp_…';
+  $('set-token').value = state.token; $('set-token').placeholder = state.locked ? '(an encrypted token is stored: type the passphrase and decrypt)' : 'ghp_…';
   $('set-pass').value = ''; $('set-remember').checked = true;
-  $('set-api').value = state.searchApi.url; $('set-apitoken').value = '';
+  $('set-api').value = state.searchApi.url; $('set-apitoken').value = ''; $('set-apitoken').placeholder = state.lockedApi ? '(an encrypted token is stored)' : '';
+  $('set-open-mode').value = state.openMode;
+  showLocked();
   $('set-msg').textContent = msg;
   $('dlg-set').showModal();
 }
-$('btn-settings').addEventListener('click', () => openSettings(state.locked ? 'Type the passphrase to unlock the stored token.' : ''));
+$('btn-settings').addEventListener('click', () => openSettings(state.locked ? 'Type the passphrase to unlock the stored token.' : (state.lockedApi ? 'Type the passphrase to unlock the stored search API token.' : '')));
 $('set-close').addEventListener('click', () => $('dlg-set').close());
+$('set-open-mode').addEventListener('change', () => {
+  state.openMode = $('set-open-mode').value === 'inline' ? 'inline' : 'full';
+  try { localStorage.setItem(OPEN_KEY, state.openMode); } catch { /* not remembered */ }
+});
+$('set-decrypt').addEventListener('click', waiting(decryptStored));
+$('set-test-token').addEventListener('click', waiting(async () => {
+  $('set-msg').textContent = 'Testing the GitHub token…';
+  try {
+    const repo = normalizeRepo($('set-repo').value);
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Use owner/repository, for example patchamama/ELO-Community.');
+    let token = $('set-token').value.trim();
+    if (!token && state.locked) {
+      const opened = await unsealStored($('set-pass').value);
+      token = opened.token ?? '';
+      if (token) { state.token = token; $('set-token').value = token; $('set-token').placeholder = 'ghp_…'; }
+    }
+    if (!token) throw new Error('Type the GitHub token first.');
+    let res;
+    try { res = await fetch(`${GH}/repos/${repo}`, { headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', authorization: `Bearer ${token}` } }); }
+    catch (e) { throw new Error(`GitHub could not be reached: ${e.message}`); }
+    if (res.status === 401) throw new Error('The token was refused (401). Check it, and that it may read the repository.');
+    if (res.status === 403) throw new Error('GitHub refused the request (403). Does the token have the repo scope?');
+    if (res.status === 404) throw new Error('Not found (404): the repository does not exist, or the token cannot read it.');
+    if (!res.ok) throw new Error(`GitHub answered HTTP ${res.status}.`);
+    const j = await res.json();
+    $('set-msg').textContent = `Token works: ${j.full_name ?? repo} (${j.private ? 'private' : 'public'}, branch ${j.default_branch ?? 'main'}).`;
+  } catch (e) { $('set-msg').textContent = `Failed: ${e.message}`; }
+}));
+$('set-test-api').addEventListener('click', waiting(async () => {
+  $('set-msg').textContent = 'Testing the search API…';
+  try {
+    const url = $('set-api').value.trim().replace(/\/+$/, '');
+    if (!url) throw new Error('Type the search API address first.');
+    let token = $('set-apitoken').value.trim() || state.searchApi.token;
+    if (!token && state.lockedApi) {
+      const opened = await unsealStored($('set-pass').value);
+      token = opened.apiToken ?? '';
+      if (token) { state.searchApi.token = token; $('set-apitoken').value = token; $('set-apitoken').placeholder = ''; }
+    }
+    const hits = await searchApiSearch({ url, token }, 'ELO', 3);
+    const sample = hits.slice(0, 3).map((h) => String(h.path ?? '').split('/').filter(Boolean).slice(-2, -1)[0] ?? '').filter(Boolean);
+    $('set-msg').textContent = `Search API works: ${hits.length} passage${hits.length === 1 ? '' : 's'}${sample.length ? ` (${sample.join(', ')})` : ''}.`;
+  } catch (e) { $('set-msg').textContent = `Failed: ${e.message}`; }
+}));
 $('set-clear').addEventListener('click', () => {
   try { localStorage.removeItem(LS); } catch { /* nothing */ }
-  state.token = ''; state.locked = null; state.searchApi = { url: '', token: '' }; state.sections = null; state.threads.clear(); state.repoMeta = null;
+  state.token = ''; state.locked = null; state.lockedApi = null; state.searchApi = { url: '', token: '' }; state.sections = null; state.sectionCounts.clear(); state.threads.clear(); state.repoMeta = null;
+  showLocked();
   $('set-msg').textContent = 'Stored settings forgotten.';
 });
 $('set-form').addEventListener('submit', waiting(async (e) => {
   e.preventDefault();
-  const repo = $('set-repo').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
+  const repo = normalizeRepo($('set-repo').value);
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { $('set-msg').textContent = 'Use owner/repository, for example patchamama/ELO-Community.'; return; }
   const pass = $('set-pass').value;
   const remember = $('set-remember').checked;
   let token = $('set-token').value.trim();
-  if (!token && state.locked) {
-    if (!pass) { $('set-msg').textContent = 'The stored token is encrypted: type the passphrase.'; return; }
-    try { token = await unseal(state.locked, pass); } catch { $('set-msg').textContent = 'The passphrase does not open the stored token.'; return; }
+  let apiToken = $('set-apitoken').value.trim();
+  if ((!token && state.locked) || (!apiToken && state.lockedApi)) {
+    let opened;
+    try { opened = await unsealStored(pass); } catch (err) { $('set-msg').textContent = err.message; return; }
+    if (!token && opened.token) token = opened.token;
+    if (!apiToken && opened.apiToken) apiToken = opened.apiToken;
   }
   state.repo = repo; state.branch = $('set-branch').value.trim() || 'main'; state.token = token;
-  state.searchApi = { url: $('set-api').value.trim().replace(/\/+$/, ''), token: $('set-apitoken').value.trim() && $('set-apitoken').value.trim() !== '' ? $('set-apitoken').value.trim() : state.searchApi.token };
-  state.sections = null; state.threads.clear(); state.repoMeta = null; blobs.clear(); state.locked = null;
+  state.searchApi = { url: $('set-api').value.trim().replace(/\/+$/, ''), token: apiToken || state.searchApi.token };
+  state.sections = null; state.sectionCounts.clear(); state.threads.clear(); state.repoMeta = null; blobs.clear(); state.locked = null; state.lockedApi = null;
   if (remember) {
     const out = { repo: state.repo, branch: state.branch, searchApi: { url: state.searchApi.url } };
     try {
@@ -468,8 +685,9 @@ window.addEventListener('hashchange', route);
 (async () => {
   $('ver').textContent = VERSION;
   await loadPrefs();
+  state.openMode = readOpenMode();
   try { const t = localStorage.getItem(`${LS}-theme`); if (t) document.documentElement.dataset.theme = t; } catch { /* follow the system */ }
-  if (state.locked) { say(`${state.repo} · token locked — open ⚙ Settings`); view.replaceChildren(notice('The stored token is encrypted. Open ⚙ Settings, type the passphrase and press Save and connect.', true)); openSettings('Type the passphrase to unlock the stored token.'); return; }
+  if (state.locked) { say(`${state.repo} · token locked — open ⚙ Settings`); view.replaceChildren(notice('The stored token is encrypted. Open ⚙ Settings, type the passphrase and press Decrypt stored credentials.', true)); openSettings('Type the passphrase and press Decrypt stored credentials.'); return; }
   if (state.token) { repoMeta().then((m) => say(`${state.repo} · ${m.private ? 'private' : 'public'} · ${m.branch}`)).catch(() => {}); route(); }
   else { say(`${state.repo} · not connected`); }
 })();

@@ -36,13 +36,25 @@
     <label>Repository<input id="set-repo" placeholder="patchamama/ELO-Community" autocomplete="off" spellcheck="false" required></label>
     <label>Branch<input id="set-branch" placeholder="main" autocomplete="off" spellcheck="false"></label>
     <label>GitHub token<input id="set-token" type="password" autocomplete="new-password" placeholder="ghp_… or fine-grained token with Contents: Read"></label>
-    <label>Passphrase (optional)<input id="set-pass" type="password" autocomplete="new-password" placeholder="Encrypt the tokens in this browser"></label>
+    <label>Passphrase (optional)<input id="set-pass" type="password" autocomplete="new-password" placeholder="Encrypt or decrypt the tokens in this browser"></label>
     <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="set-remember" style="min-width:0"> Keep the token in this browser (localStorage, encrypted with the passphrase when one is given)</label>
+    <label>In search results, open a thread<select id="set-open-mode">
+      <option value="full">as the full article</option>
+      <option value="inline">expanded below the title</option>
+    </select></label>
+    <div id="set-locked" hidden>
+      <p class="muted">Encrypted credentials are stored in this browser. Type the passphrase and decrypt them to restore the GitHub token, the search API token and the repository settings.</p>
+      <button type="button" id="set-decrypt">Decrypt stored credentials</button>
+    </div>
     <fieldset>
       <legend>Search API (full text)</legend>
       <label>Address<input id="set-api" placeholder="http://127.0.0.1:5100" autocomplete="off" spellcheck="false"></label>
       <label>Token (optional)<input id="set-apitoken" type="password" autocomplete="new-password"></label>
     </fieldset>
+    <div class="tools">
+      <button type="button" id="set-test-token">Test GitHub token</button>
+      <button type="button" id="set-test-api">Test search API</button>
+    </div>
     <p class="muted" id="set-msg" role="status"></p>
     <div class="tools">
       <button type="button" id="set-clear">Forget</button>

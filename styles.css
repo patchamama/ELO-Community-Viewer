@@ -1,10 +1,10 @@
 :root { color-scheme: light dark; --bg: #f4f6f9; --card: #fff; --text: #1c2330; --muted: #5f6b7d; --line: #dde2ea; --accent: #0b5cad; --bar: #0b3d73; --ok: #16794a; --bad: #b3261e; --soft: #eaf2fb; --mark: #fff1a8; }
-:root[data-theme="dark"] { color-scheme: dark; --bg: #12161c; --card: #1a2029; --text: #e6ebf2; --muted: #9aa7b8; --line: #2c3542; --accent: #6cb0f5; --bar: #0b3d73; --ok: #7ee787; --bad: #ff8f85; --soft: #1f2733; --mark: #6b5d00; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #11151c; --card: #1a202a; --text: #e6e9ef; --muted: #9aa4b5; --line: #2b3342; --accent: #6db0ff; --bar: #0d2747; --ok: #4cc38a; --bad: #ff7b72; --soft: #1b2a3d; --mark: #5c4d00; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --bg: #12161c; --card: #1a2029; --text: #e6ebf2; --muted: #9aa7b8; --line: #2c3542; --accent: #6cb0f5; --ok: #7ee787; --bad: #ff8f85; --soft: #1f2733; --mark: #6b5d00; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-header { background: var(--bar); color: #fff; padding: 8px 14px 4px; }
-header .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+header { background: var(--bar); color: #fff; padding: 8px 14px 4px; position: sticky; top: 0; z-index: 5; }
+header .row { max-width: 1100px; margin: 0 auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 header .row.sub { margin-top: 4px; }
 header .spacer { flex: 1; }
 header .brand { color: #fff; font-weight: 700; text-decoration: none; margin-right: 6px; }
@@ -15,16 +15,16 @@ header input { min-width: 0; }
 header #state { color: rgba(255,255,255,.85); font-size: 13px; }
 header a.nav { color: #fff; opacity: .9; text-decoration: none; padding: 3px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.35); font-size: 14px; }
 header a.nav:hover { opacity: 1; }
-main { max-width: 1000px; margin: 0 auto; padding: 16px 14px 60px; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px 14px 60px; }
 h1 { font-size: 22px; margin: 8px 0 12px; }
 h2 { font-size: 17px; margin: 20px 0 8px; }
 a { color: var(--accent); }
 input, select, button, textarea { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; background: var(--card); color: var(--text); }
 button { cursor: pointer; } button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button:disabled { opacity: .55; cursor: progress; }
-.muted { color: var(--muted); }
+.muted { color: var(--muted); font-size: 13px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 a.card { text-decoration: none; color: inherit; display: block; }
 a.card:hover { border-color: var(--accent); }
 a.card h3 { margin: 0 0 4px; font-size: 16px; color: var(--accent); }
@@ -44,6 +44,11 @@ a.card h3 { margin: 0 0 4px; font-size: 16px; color: var(--accent); }
 .md code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
 .md pre code { background: none; padding: 0; }
 .md pre[data-lang]::before { content: attr(data-lang); display: block; font: 11px/1 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+.codewrap { position: relative; }
+.codewrap pre { padding-top: 26px; }
+.codewrap .copycode { position: absolute; top: 5px; right: 5px; font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--card); color: var(--muted); z-index: 1; }
+.codewrap .copycode:hover { color: var(--accent); border-color: var(--accent); }
+.codewrap .copycode.copied { color: var(--ok); border-color: var(--ok); }
 .md blockquote { margin: 10px 0; padding: 6px 14px; border-left: 4px solid var(--line); background: var(--soft); border-radius: 0 8px 8px 0; }
 .md blockquote.comment { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 14px 14px 14px 3px; padding: 8px 14px; margin: 8px 0 8px 12px; }
 .md table { border-collapse: collapse; } .md th, .md td { border: 1px solid var(--line); padding: 4px 8px; }
@@ -60,7 +65,7 @@ a.card h3 { margin: 0 0 4px; font-size: 16px; color: var(--accent); }
 dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); max-width: 560px; padding: 18px 20px; }
 dialog::backdrop { background: rgba(0,0,0,.45); }
 dialog label { display: block; margin: 8px 0; font-size: 13px; color: var(--muted); }
-dialog input { width: 100%; margin-top: 3px; }
+dialog input, dialog select { width: 100%; margin-top: 3px; }
 dialog .tools { justify-content: flex-end; }
 /* v0.1 header: version, nav, search, settings, github links */
 .ver { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,.18); color: #fff; margin-left: 2px; }
@@ -73,3 +78,15 @@ a.gh { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing:
 a.gh:hover { color: var(--accent); border-color: var(--accent); }
 dialog fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; padding: 8px 12px; }
 dialog legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+
+/* search results table and source tabs, as in the original local app */
+table.results { border-collapse: collapse; width: 100%; font-size: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+table.results th, table.results td { border: 1px solid var(--line); padding: 4px 8px; vertical-align: top; text-align: left; }
+table.results th { background: var(--soft); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+table.results td:nth-child(2), table.results td:nth-child(3) { white-space: nowrap; }
+table.results tr.expandrow td { background: var(--bg); }
+button.titlelink { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 600; text-align: left; }
+button.titlelink:hover { text-decoration: underline; }
+.tabs { display: flex; gap: 4px; margin: 8px 0; }
+.tabs button[aria-selected="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+pre.source { white-space: pre-wrap; word-break: break-word; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; margin: 10px 0; }
