@@ -13,6 +13,8 @@ header .connect { display: flex; gap: 6px; flex-wrap: wrap; }
 header input { min-width: 0; }
 #repo { width: 230px; } #token { width: 190px; }
 header #state { color: rgba(255,255,255,.85); font-size: 13px; }
+header a.nav { color: #fff; opacity: .9; text-decoration: none; padding: 3px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.35); font-size: 14px; }
+header a.nav:hover { opacity: 1; }
 main { max-width: 1000px; margin: 0 auto; padding: 16px 14px 60px; }
 h1 { font-size: 22px; margin: 8px 0 12px; }
 h2 { font-size: 17px; margin: 20px 0 8px; }

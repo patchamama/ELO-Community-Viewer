@@ -263,41 +263,59 @@ async function search(q) {
   });
 }
 
-async function faq(sectionFolder) {
-  view.replaceChildren(el('h1', { text: 'FAQs' }), loading('Looking for the FAQs in the repository…'));
+/** The folder the repository keeps the FAQs or the quiz in: `faq`/`quiz` in the published layout, `.faq`/`.quiz` in the local one. */
+async function dataDir(names) {
+  const tree = await gh(`${api()}/git/trees/${enc(state.branch)}`);
+  return tree.tree.find((e) => e.type === 'tree' && names.includes(e.path)) ?? null;
+}
+
+/** The Markdown files of every section folder inside `dir`, or only of the one asked for. */
+async function listMarkdown(base, dir, sectionFolder) {
+  const sub = await gh(`${api()}/git/trees/${dir.sha}`);
+  const wanted = sectionFolder ? sub.tree.filter((e) => e.path === sectionFolder) : sub.tree.filter((e) => e.type === 'tree');
+  const items = [];
+  for (const folder of wanted) {
+    const inner = await gh(`${api()}/git/trees/${folder.sha}`);
+    for (const f of inner.tree.filter((e) => e.type === 'blob' && e.path.endsWith('.md'))) items.push({ folder: folder.path, file: f.path, path: `${base}/${folder.path}/${f.path}` });
+  }
+  return items;
+}
+
+const listCard = (items, hrefOf, badgeOf) => el('div', { class: 'card', style: 'padding:0' }, items.map((x) => el('div', { class: 'row-thread' },
+  el('div', {}, el('a', { href: hrefOf(x), text: x.file.replace(/\.md$/, '').replace(/-/g, ' ') })),
+  el('div', { class: 'row-tags' }, el('span', { class: 'badge', text: badgeOf ? badgeOf(x) : x.folder })))));
+
+const cleanDoc = (body) => body.replace(/^<!--\s*nav\s*-->[\s\S]*?<!--\s*\/nav\s*-->\s*/, '').replace(/^#\s+.*\n/, '');
+
+async function learn(kind) {                                            // kind: 'faq' or 'quiz'
+  const label = kind === 'faq' ? 'FAQs' : 'Quiz';
+  view.replaceChildren(el('h1', { text: label }), loading(`Looking for the ${label} in the repository…`));
   try {
-    const tree = await gh(`${api()}/git/trees/${enc(state.branch)}`);
-    const dir = tree.tree.find((e) => e.type === 'tree' && e.path === '.faq');
-    if (!dir) {
-      view.replaceChildren(el('h1', { text: 'FAQs' }), notice('This repository has no .faq folder. The FAQs are written by the RAG tooling into data/community/.faq of the machine that runs it; commit that folder to the data repository to show them here.'),
+    const found = await dataDir([kind, `.${kind}`]);
+    if (!found) {
+      view.replaceChildren(el('h1', { text: label }), notice(`This repository has no ${kind}/ folder. The published data repository carries ${kind}/<section>/*.md; commit that folder to show it here.`),
         el('div', { class: 'tools' }, el('a', { href: '#/', text: '← All sections' })));
       return;
     }
-    const sub = await gh(`${api()}/git/trees/${dir.sha}`);
-    const wanted = sectionFolder ? sub.tree.filter((e) => e.path === sectionFolder) : sub.tree.filter((e) => e.type === 'tree');
-    const items = [];
-    for (const folder of wanted) {
-      const inner = await gh(`${api()}/git/trees/${folder.sha}`);
-      for (const f of inner.tree.filter((e) => e.type === 'blob' && e.path.endsWith('.md'))) items.push({ folder: folder.path, file: f.path, path: `.faq/${folder.path}/${f.path}` });
-    }
-    view.replaceChildren(el('h1', { text: 'FAQs' }), el('p', { class: 'muted', text: `${items.length} FAQ files` }),
-      el('div', { class: 'card', style: 'padding:0' }, items.slice(0, 200).map((x) => el('div', { class: 'row-thread' },
-        el('div', {}, el('a', { href: `#/faq?file=${enc(x.path)}`, text: x.file.replace(/\.md$/, '').replace(/-/g, ' ') })),
-        el('div', { class: 'row-tags' }, el('span', { class: 'badge', text: x.folder }))))));
-    say(`${items.length} FAQs`);
-  } catch (e) { view.replaceChildren(el('h1', { text: 'FAQs' }), notice(e.message, true)); }
+    const items = await listMarkdown(found.path, found, '');
+    view.replaceChildren(el('h1', { text: label }), el('p', { class: 'muted', text: `${items.length} files in ${found.path}/` }),
+      listCard(items, (x) => `#/${kind}?file=${enc(x.path)}`));
+    say(`${items.length} ${label}`);
+  } catch (e) { view.replaceChildren(el('h1', { text: label }), notice(e.message, true)); }
 }
 
-async function faqFile(path) {
-  view.replaceChildren(loading('Loading the FAQ…'));
+async function learnFile(kind, path) {
+  const label = kind === 'faq' ? 'FAQ' : 'Quiz';
+  view.replaceChildren(loading(`Loading the ${label}…`));
   try {
     const raw = await gh(`${contents(path)}`, { raw: true });
     const { meta, body } = frontMatter(raw);
-    const box = mdBox(body);
-    view.replaceChildren(el('div', { class: 'crumbs' }, el('a', { href: '#/', text: 'All sections' }), ' › ', el('a', { href: '#/faq', text: 'FAQs' })),
-      el('h1', { text: meta.question || path.split('/').pop().replace(/\.md$/, '') }),
-      el('div', { class: 'muted', text: [meta.tags, meta.generated, meta.model].filter(Boolean).join(' · ') }), box);
-    say(meta.question || 'FAQ');
+    view.replaceChildren(
+      el('div', { class: 'crumbs' }, el('a', { href: '#/', text: 'All sections' }), ' › ', el('a', { href: `#/${kind}`, text: kind === 'faq' ? 'FAQs' : 'Quiz' })),
+      el('h1', { text: meta.question || path.split('/').pop().replace(/\.md$/, '').replace(/-/g, ' ') }),
+      meta.tags || meta.generated || meta.model ? el('div', { class: 'muted', text: [meta.tags, meta.generated, meta.model].filter(Boolean).join(' · ') }) : null,
+      mdBox(cleanDoc(body)));
+    say(meta.question || path.split('/').pop());
   } catch (e) { view.replaceChildren(notice(e.message, true)); }
 }
 
@@ -312,8 +330,10 @@ async function route() {
     else if (seg[0] === 's' && seg[1]) await section(seg[1]);
     else if (seg[0] === 't' && seg[1] && seg[2]) await thread(seg[1], seg[2]);
     else if (seg[0] === 'search') await search(params.get('q') ?? '');
-    else if (seg[0] === 'faq' && params.get('file')) await faqFile(params.get('file'));
-    else if (seg[0] === 'faq') await faq(params.get('section') ?? '');
+    else if (seg[0] === 'faq' && params.get('file')) await learnFile('faq', params.get('file'));
+    else if (seg[0] === 'faq') await learn('faq');
+    else if (seg[0] === 'quiz' && params.get('file')) await learnFile('quiz', params.get('file'));
+    else if (seg[0] === 'quiz') await learn('quiz');
     else await home();
   } catch (e) { view.replaceChildren(notice(e.message, true)); }
 }
