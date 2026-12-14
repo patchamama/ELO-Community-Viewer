@@ -11,11 +11,12 @@
 <header>
   <div class="row">
     <a class="brand" href="#/">ELO Community<small>viewer</small></a>
-    <span class="ver" id="ver">v0.2</span>
+    <span class="ver" id="ver">v0.3</span>
     <nav class="nav">
       <a href="#/">Sections</a>
       <a href="#/faq">FAQs</a>
       <a href="#/quiz">Quiz</a>
+      <a href="#/ask">Ask</a>
     </nav>
     <form id="searchform" class="search" role="search">
       <input id="q" type="search" placeholder="Search by title…" aria-label="Search" autocomplete="off">
@@ -64,6 +65,24 @@
       <label>Address<input id="set-api" placeholder="http://127.0.0.1:5100" autocomplete="off" spellcheck="false"></label>
       <label>Token (optional)<input id="set-apitoken" type="password" autocomplete="new-password"></label>
     </fieldset>
+    <fieldset>
+      <legend>Language model (LLM)</legend>
+      <p class="muted">Any OpenAI-compatible server (Ollama: http://127.0.0.1:11434/v1). Used by <b>Ask</b> to plan several searches and write the final answer.</p>
+      <label>Address<input id="set-llm-url" placeholder="http://127.0.0.1:11434/v1" autocomplete="off" spellcheck="false"></label>
+      <label>Model<input id="set-llm-model" placeholder="llama3.1" autocomplete="off" spellcheck="false"></label>
+      <label>API key (optional)<input id="set-llm-key" type="password" autocomplete="new-password"></label>
+    </fieldset>
+    <fieldset>
+      <legend>ELO API IX (optional, read-only)</legend>
+      <p class="muted">Your Indexserver REST address with the repository, for example https://host:9093/ix-NAME/ix. Reachable over HTTPS or localhost from this page (CORS allowed on the server). The assistant can only read (get/find/checkout/collect/count).</p>
+      <label>Address<input id="set-elo-url" placeholder="https://host:9093/ix-NAME/ix" autocomplete="off" spellcheck="false"></label>
+      <label>User<input id="set-elo-user" autocomplete="off" spellcheck="false"></label>
+      <label>Password<input id="set-elo-pass" type="password" autocomplete="new-password"></label>
+    </fieldset>
+    <div class="notesbox">
+      <span class="muted" id="set-notes-count">No saved notes.</span>
+      <button type="button" id="set-clear-notes">Clear saved notes</button>
+    </div>
     <div class="tools">
       <button type="button" id="set-test-token">Test GitHub token</button>
       <button type="button" id="set-test-api">Test search API</button>

@@ -100,3 +100,26 @@ dialog.threaddlg .dlghead h2 { margin: 0; font-size: 17px; flex: 1; }
 
 .thread-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 6px; font-size: 12px; }
 .thread-actions button { font-size: 12px; padding: 2px 8px; border-radius: 6px; }
+
+/* settings dialog scrolls with the extra sections */
+#dlg-set { max-height: 88vh; overflow: auto; }
+.notesbox { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 10px 0; font-size: 13px; }
+/* Ask view: question, attachments, live log and answer */
+.askbox { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.askbox textarea { width: 100%; min-height: 92px; resize: vertical; }
+.askbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.attachments { display: flex; gap: 6px; flex-wrap: wrap; }
+.attachment { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; background: var(--soft); }
+.attachment img { height: 22px; width: auto; border-radius: 4px; }
+.attachment button { padding: 0 6px; font-size: 12px; border-radius: 999px; }
+.asklog { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; max-height: 340px; overflow: auto; }
+.asklog:empty { display: none; }
+.asklog .line { padding: 1px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.asklog .thought { color: var(--muted); font-style: italic; }
+.asklog .action { color: var(--accent); font-weight: 600; }
+.asklog .result { color: var(--text); }
+.asklog .note { color: var(--ok); }
+.asklog .error { color: var(--bad); }
+.asklog .info { color: var(--muted); }
+.asksources { font-size: 13px; }
+.asksources li { margin: 2px 0; }
