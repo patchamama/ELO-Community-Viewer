@@ -12,10 +12,11 @@ const V = window.CommunityViewer;
 const enc = encodeURIComponent;
 const LIMIT = 100;
 
-const state = { repo: DEFAULT_REPO, branch: 'main', token: '', searchApi: { url: '', token: '' }, sections: null, sectionCounts: new Map(), threads: new Map(), repoMeta: null, locked: null, lockedApi: null, openMode: 'full' };
+const state = { repo: DEFAULT_REPO, branch: 'main', token: '', searchApi: { url: '', token: '' }, sections: null, sectionCounts: new Map(), threads: new Map(), repoMeta: null, locked: null, lockedApi: null, openMode: 'inline' };
 const LS = 'elo-viewer';
 const OPEN_KEY = `${LS}-open`;
-const readOpenMode = () => { try { if (localStorage.getItem(OPEN_KEY) === 'inline') return 'inline'; } catch { /* storage blocked */ } return 'full'; };
+const OPEN_MODES = ['inline', 'modal', 'full'];
+const readOpenMode = () => { try { const v = localStorage.getItem(OPEN_KEY); if (OPEN_MODES.includes(v)) return v; } catch { /* storage blocked */ } return 'inline'; };
 
 // ── storage: plain, or encrypted with AES-GCM when a passphrase is given ─────────────────────────
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
@@ -295,9 +296,20 @@ async function section(folder) {
     const paint = () => {
       const q = filter.value.trim().toLowerCase();
       const rows = (q ? all.filter((t) => t.title.toLowerCase().includes(q)) : all).slice(0, LIMIT);
-      list.replaceChildren(...(rows.length ? rows.map((t) => el('div', { class: 'row-thread' },
-        el('div', {}, el('a', { href: `#/t/${enc(t.sectionFolder)}/${enc(t.dir)}`, text: t.title })),
-        el('div', { class: 'row-tags' }, ghLink(`${t.sectionFolder}/${t.dir}/thread.md`, 'blob'), el('span', { class: 'badge', text: t.dir.split('-')[0] })))) : [notice('Nothing matches.')]));
+      list.replaceChildren(...(rows.length ? rows.map((t) => {
+        const row = el('div', { class: 'row-thread' });
+        const title = threadTitleControl(t, () => {
+          const wrap = el('div', { class: 'thread-expand' });
+          const body = el('div', { class: 'expandbody' });
+          wrap.append(body);
+          row.after(wrap);
+          return { wrap, body };
+        });
+        row.append(
+          el('div', {}, title),
+          el('div', { class: 'row-tags' }, ghLink(`${t.sectionFolder}/${t.dir}/thread.md`, 'blob'), el('span', { class: 'badge', text: t.dir.split('-')[0] })));
+        return row;
+      }) : [notice('Nothing matches.')]));
     };
     filter.addEventListener('input', paint);
     paint();
@@ -437,6 +449,53 @@ async function codeSearch(q) {
   return out;
 }
 
+/** Renders a thread's markdown into a target element; true when it worked. */
+async function fillThread(target, h) {
+  target.replaceChildren(loading('Loading the thread…'));
+  try {
+    const raw = await threadMd(h.sectionFolder, h.dir);
+    const { body } = frontMatter(raw);
+    const path = `${h.sectionFolder}/${h.dir}`;
+    const box = mdBox(body.replace(/^## Replies \(\d+\)\s*$/m, ''), path);
+    await resolveImages(box, path);
+    target.replaceChildren(box);
+    return true;
+  } catch (e) { target.replaceChildren(notice(e.message, true)); return false; }
+}
+
+/** Opens a thread in the maximizable window. */
+async function openThreadModal(h) {
+  const dlg = $('dlg-thread');
+  $('dlg-thread-title').textContent = h.title;
+  $('dlg-thread-gh').href = ghUrl(`${h.sectionFolder}/${h.dir}/thread.md`, 'blob');
+  dlg.classList.remove('maximized'); $('dlg-thread-max').textContent = 'Maximize';
+  if (!dlg.open) dlg.showModal();
+  await fillThread($('dlg-thread-body'), h);
+}
+
+/** Title button that expands the thread below the row; makePanel returns { wrap, body } and inserts wrap. */
+function inlineTitleControl(h, makePanel) {
+  const btn = el('button', { type: 'button', class: 'titlelink', 'aria-expanded': 'false', text: h.title });
+  let panel = null; let body = null; let loaded = false; let busy = false;
+  btn.addEventListener('click', async () => {
+    if (panel && !panel.hidden) { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); return; }
+    if (!panel) { const made = makePanel(); panel = made.wrap; body = made.body; }
+    panel.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    if (loaded || busy) return;
+    busy = true;
+    loaded = await fillThread(body, h);
+    busy = false;
+  });
+  return btn;
+}
+
+/** The title of a thread: inline toggle, modal opener or plain link, per the settings choice. */
+function threadTitleControl(h, makePanel) {
+  if (state.openMode === 'inline') return inlineTitleControl(h, makePanel);
+  if (state.openMode === 'modal') return el('button', { type: 'button', class: 'titlelink', text: h.title, onclick: () => openThreadModal(h) });
+  return el('a', { href: `#/t/${enc(h.sectionFolder)}/${enc(h.dir)}`, text: h.title });
+}
+
 /** Case- and accent-insensitive text of a title or query. */
 const foldText = (text) => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** exact: the title contains the whole query as typed; words: every word appears, in any order. */
@@ -448,42 +507,22 @@ function titleMatches(title, q, mode) {
   return t.includes(needle);
 }
 
-/** One result row: title (full article link or inline toggle), GitHub link and section. */
+/** One result row: title (inline toggle, modal opener or article link), GitHub link and section. */
 function resultRow(h) {
   const titleCell = el('td', {});
-  const path = `${h.sectionFolder}/${h.dir}`;
-  if (state.openMode === 'inline') {
-    const btn = el('button', { type: 'button', class: 'titlelink', 'aria-expanded': 'false', text: h.title });
-    let expanded = null; let cell = null; let loaded = false; let busy = false;
-    btn.addEventListener('click', async () => {
-      if (expanded && !expanded.hidden) { expanded.hidden = true; btn.setAttribute('aria-expanded', 'false'); return; }
-      if (!expanded) {
-        expanded = el('tr', { class: 'expandrow' });
-        cell = el('td', { colspan: '3', class: 'expandcell' });
-        expanded.append(cell);
-        row.after(expanded);
-      }
-      expanded.hidden = false; btn.setAttribute('aria-expanded', 'true');
-      if (loaded || busy) return;
-      busy = true;
-      cell.replaceChildren(loading('Loading the thread…'));
-      try {
-        const raw = await threadMd(h.sectionFolder, h.dir);
-        const { body } = frontMatter(raw);
-        const box = mdBox(body.replace(/^## Replies \(\d+\)\s*$/m, ''), path);
-        await resolveImages(box, path);
-        cell.replaceChildren(box); loaded = true;
-      } catch (e) { cell.replaceChildren(notice(e.message, true)); }
-      busy = false;
-    });
-    titleCell.append(btn);
-  } else {
-    titleCell.append(el('a', { href: `#/t/${enc(h.sectionFolder)}/${enc(h.dir)}`, text: h.title }));
-  }
+  const row = el('tr', {});
+  const title = threadTitleControl(h, () => {
+    const wrap = el('tr', { class: 'expandrow' });
+    const body = el('td', { colspan: '3', class: 'expandcell' });
+    wrap.append(body);
+    row.after(wrap);
+    return { wrap, body };
+  });
+  titleCell.append(title);
   if (h.excerpt) titleCell.append(el('div', { class: 'muted', text: h.excerpt }));
-  const row = el('tr', {},
+  row.append(
     titleCell,
-    el('td', {}, ghLink(`${path}/thread.md`, 'blob')),
+    el('td', {}, ghLink(`${h.sectionFolder}/${h.dir}/thread.md`, 'blob')),
     el('td', {}, el('span', { class: 'badge', text: h.sectionFolder })));
   return row;
 }
@@ -593,8 +632,14 @@ function openSettings(msg = '') {
 $('btn-settings').addEventListener('click', () => openSettings(state.locked ? 'Type the passphrase to unlock the stored token.' : (state.lockedApi ? 'Type the passphrase to unlock the stored search API token.' : '')));
 $('set-close').addEventListener('click', () => $('dlg-set').close());
 $('set-open-mode').addEventListener('change', () => {
-  state.openMode = $('set-open-mode').value === 'inline' ? 'inline' : 'full';
+  const v = $('set-open-mode').value;
+  state.openMode = OPEN_MODES.includes(v) ? v : 'inline';
   try { localStorage.setItem(OPEN_KEY, state.openMode); } catch { /* not remembered */ }
+});
+$('dlg-thread-close').addEventListener('click', () => $('dlg-thread').close());
+$('dlg-thread-max').addEventListener('click', () => {
+  const on = $('dlg-thread').classList.toggle('maximized');
+  $('dlg-thread-max').textContent = on ? 'Restore' : 'Maximize';
 });
 $('set-decrypt').addEventListener('click', waiting(decryptStored));
 $('set-test-token').addEventListener('click', waiting(async () => {

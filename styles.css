@@ -90,3 +90,10 @@ button.titlelink:hover { text-decoration: underline; }
 .tabs { display: flex; gap: 4px; margin: 8px 0; }
 .tabs button[aria-selected="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
 pre.source { white-space: pre-wrap; word-break: break-word; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; margin: 10px 0; }
+
+/* thread opened in a maximizable window */
+dialog.threaddlg { max-width: 920px; width: min(92vw, 920px); max-height: 88vh; overflow: auto; }
+dialog.threaddlg.maximized { width: 100vw; max-width: none; height: 100vh; max-height: none; margin: 0; border-radius: 0; }
+dialog.threaddlg .dlghead { display: flex; gap: 8px; align-items: center; position: sticky; top: 0; background: var(--card); padding: 4px 0 8px; border-bottom: 1px solid var(--line); z-index: 1; }
+dialog.threaddlg .dlghead h2 { margin: 0; font-size: 17px; flex: 1; }
+.thread-expand { padding: 10px 16px; border-top: 1px solid var(--line); background: var(--bg); }

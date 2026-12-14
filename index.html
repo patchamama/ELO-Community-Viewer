@@ -38,9 +38,10 @@
     <label>GitHub token<input id="set-token" type="password" autocomplete="new-password" placeholder="ghp_… or fine-grained token with Contents: Read"></label>
     <label>Passphrase (optional)<input id="set-pass" type="password" autocomplete="new-password" placeholder="Encrypt or decrypt the tokens in this browser"></label>
     <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="set-remember" style="min-width:0"> Keep the token in this browser (localStorage, encrypted with the passphrase when one is given)</label>
-    <label>In search results, open a thread<select id="set-open-mode">
-      <option value="full">as the full article</option>
+    <label>When opening a thread<select id="set-open-mode">
       <option value="inline">expanded below the title</option>
+      <option value="modal">in a window (maximizable)</option>
+      <option value="full">as the full article</option>
     </select></label>
     <div id="set-locked" hidden>
       <p class="muted">Encrypted credentials are stored in this browser. Type the passphrase and decrypt them to restore the GitHub token, the search API token and the repository settings.</p>
@@ -62,6 +63,16 @@
       <button class="primary" type="submit">Save and connect</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dlg-thread" class="threaddlg">
+  <div class="dlghead">
+    <h2 id="dlg-thread-title"></h2>
+    <a id="dlg-thread-gh" target="_blank" rel="noopener noreferrer" title="Open the markdown file in GitHub">GH ↗</a>
+    <button type="button" id="dlg-thread-max">Maximize</button>
+    <button type="button" id="dlg-thread-close">Close</button>
+  </div>
+  <div id="dlg-thread-body" class="dlgbody"></div>
 </dialog>
 
 <script src="./viewer.js"></script>
