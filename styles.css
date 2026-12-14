@@ -97,3 +97,6 @@ dialog.threaddlg.maximized { width: 100vw; max-width: none; height: 100vh; max-h
 dialog.threaddlg .dlghead { display: flex; gap: 8px; align-items: center; position: sticky; top: 0; background: var(--card); padding: 4px 0 8px; border-bottom: 1px solid var(--line); z-index: 1; }
 dialog.threaddlg .dlghead h2 { margin: 0; font-size: 17px; flex: 1; }
 .thread-expand { padding: 10px 16px; border-top: 1px solid var(--line); background: var(--bg); }
+
+.thread-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 6px; font-size: 12px; }
+.thread-actions button { font-size: 12px; padding: 2px 8px; border-radius: 6px; }

@@ -449,8 +449,15 @@ async function codeSearch(q) {
   return out;
 }
 
-/** Renders a thread's markdown into a target element; true when it worked. */
-async function fillThread(target, h) {
+/** Links shown above a thread opened below its title: new tab (full article) and the maximizable window. */
+function threadActions(h) {
+  return el('div', { class: 'thread-actions' },
+    el('a', { href: `#/t/${enc(h.sectionFolder)}/${enc(h.dir)}`, target: '_blank', rel: 'noopener noreferrer', text: 'Open in new tab ↘', title: 'Open this thread in a new tab as the full article' }),
+    el('button', { type: 'button', class: 'openmodal', text: 'Open in window', title: 'Open this thread in a window you can maximize', onclick: () => openThreadModal(h) }));
+}
+
+/** Renders a thread's markdown into a target element; true when it worked. withActions adds the open-in-tab/window bar. */
+async function fillThread(target, h, withActions = false) {
   target.replaceChildren(loading('Loading the thread…'));
   try {
     const raw = await threadMd(h.sectionFolder, h.dir);
@@ -458,7 +465,7 @@ async function fillThread(target, h) {
     const path = `${h.sectionFolder}/${h.dir}`;
     const box = mdBox(body.replace(/^## Replies \(\d+\)\s*$/m, ''), path);
     await resolveImages(box, path);
-    target.replaceChildren(box);
+    target.replaceChildren(...(withActions ? [threadActions(h), box] : [box]));
     return true;
   } catch (e) { target.replaceChildren(notice(e.message, true)); return false; }
 }
@@ -483,7 +490,7 @@ function inlineTitleControl(h, makePanel) {
     panel.hidden = false; btn.setAttribute('aria-expanded', 'true');
     if (loaded || busy) return;
     busy = true;
-    loaded = await fillThread(body, h);
+    loaded = await fillThread(body, h, true);
     busy = false;
   });
   return btn;
